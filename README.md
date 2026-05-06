@@ -1,0 +1,155 @@
+# GP-MPPI Navigation in Unknown Cluttered Environments
+
+> A solo implementation of **Gaussian Process-guided Model Predictive Path Integral** control for navigation through unknown obstacle fields. The Sparse GP occupancy model surfaces high-uncertainty regions as subgoals, helping MPPI escape local-minima traps.
+
+**Course:** EECE 5550 — Mobile Robotics (Spring 2025, Northeastern University)
+**Author:** Mayank Goud Polagoni *(solo project)*
+
+Based on the algorithm proposed by Mohamed et al., *"GP-MPPI: A Gaussian Process Guided Model Predictive Path Integral Controller for Unknown Cluttered Environments"* (2023).
+
+---
+
+## What problem does this solve?
+
+Vanilla MPPI is a powerful sampling-based motion planner — it generates thousands of candidate trajectories at each timestep, scores them with a cost function, and takes a weighted average to produce the next control. It works beautifully in open environments.
+
+**It fails in cluttered environments**, especially around concave obstacles and narrow passages, because its limited planning horizon can't see around corners. The robot gets stuck in local minima — repeatedly trying to push directly toward the goal even when that path is blocked.
+
+**GP-MPPI fixes this** by adding a learned Sparse Gaussian Process map of the environment's occupancy. The GP gives us *both* an occupancy estimate *and* an uncertainty estimate. High-uncertainty regions become **subgoals** — the planner is encouraged to explore there instead of fixating on the unreachable goal. This effectively extends MPPI's planning horizon by giving it informed waypoints to chase.
+
+---
+
+## Architecture
+
+```
+                ┌───────────────────────────────────────────────────┐
+                │                  TurtleBot Robot                   │
+                │      (Ackermann or differential-drive model)      │
+                └───────────────────────────┬───────────────────────┘
+                                            │
+                ┌───────────────────────────▼───────────────────────┐
+                │              2D LiDAR Sensor (sensor.py)          │
+                └───────────────────────────┬───────────────────────┘
+                                            │ scan
+                ┌───────────────────────────▼───────────────────────┐
+                │           Sparse GP Occupancy Mapper              │
+                │              (gp_mapper.py)                       │
+                │   → mean μ(x) + variance σ²(x) over the map       │
+                └─────┬───────────────────────┬─────────────────────┘
+                      │ μ                     │ σ²
+                      ▼                       ▼
+                ┌──────────────┐    ┌──────────────────────┐
+                │  Cost map    │    │  Uncertainty-based   │
+                │  (occupancy) │    │  subgoal selection   │
+                └──────┬───────┘    └──────────┬───────────┘
+                       │                       │
+                       └───────┬───────────────┘
+                               ▼
+                ┌───────────────────────────────────────────────────┐
+                │  GP-MPPI Planner  (main_gpmppi.py)                │
+                │   → samples K trajectories, weights by cost,      │
+                │     picks next u via softmax-weighted average     │
+                └───────────────────────────────────────────────────┘
+```
+
+---
+
+## Highlights
+
+| Metric | Value |
+|---|---|
+| Method | Gaussian Process-guided MPPI |
+| Sensor | 2D LiDAR |
+| Number of evaluation environments | 3 maps (varying clutter density) |
+| Solo project | ✓ |
+| Reference paper | Mohamed et al., 2023 |
+
+---
+
+## Repository layout
+
+```
+gp-mppi-navigation/
+├── scripts/
+│   ├── main_gpmppi.py        # GP-MPPI main run (entry point for GP-MPPI)
+│   ├── main_mppi.py          # Vanilla MPPI baseline
+│   ├── mppi_planner.py       # Core MPPI sampling and weighting logic
+│   ├── gp_mapper.py          # Sparse GP occupancy + uncertainty mapper
+│   ├── environment.py        # Map definitions and obstacle layouts
+│   ├── robot.py              # TurtleBot kinematic model
+│   ├── sensor.py             # 2D LiDAR simulation
+│   ├── visualization.py      # Trajectory animation + static plot rendering
+│   └── comparison_script.py  # Side-by-side GP-MPPI vs MPPI evaluation
+├── results/                  # Saved trajectory plots, animations, metrics
+└── report/
+    ├── Final_Report.pdf
+    └── Mid-Way_Report.pdf
+```
+
+---
+
+## Running the code
+
+### Prerequisites
+
+```bash
+pip install numpy matplotlib torch scikit-learn pillow
+```
+
+### Run GP-MPPI
+
+```bash
+cd scripts
+python main_gpmppi.py
+```
+
+Outputs: `gp_mppi_final_path.png` (trajectory) and `gp_mppi_animation.gif` (animation).
+
+### Run vanilla MPPI baseline
+
+```bash
+python main_mppi.py
+```
+
+### Side-by-side comparison
+
+```bash
+python comparison_script.py
+```
+
+---
+
+## Key parameters
+
+| Parameter | Value | Notes |
+|---|---|---|
+| Time step `DT` | 0.1 s | Simulation timestep |
+| Simulation steps | 600 | Max steps per run |
+| Goal threshold | 0.3 m | Distance for goal-reach success |
+| MPPI rollouts (K) | 1000+ | Sampled trajectories per timestep |
+| GP type | Sparse GP | Uses inducing points for tractability |
+
+(Full parameter list in `main_gpmppi.py` and the report.)
+
+---
+
+## Results summary
+
+GP-MPPI consistently solved cluttered environments where vanilla MPPI got stuck in local minima. The trade-off: GP-MPPI took slightly longer paths (e.g., 15.4 m vs 13.7 m on one trial) and slightly lower minimum obstacle clearance (0.16 m vs 0.26 m on the same trial), reflecting that it explores more aggressively to escape traps.
+
+See `report/Final_Report.pdf` for the full quantitative comparison across all three environments and a detailed cost-shaping breakdown.
+
+---
+
+## References
+
+- Mohamed et al. (2023). *GP-MPPI: A Gaussian Process Guided Model Predictive Path Integral Controller for Unknown Cluttered Environments.*
+- Williams et al. (2017). *Information Theoretic MPC for Model-Based Reinforcement Learning.*
+
+---
+
+## Author
+
+**Mayank Goud Polagoni**
+M.S. Robotics, Northeastern University
+[mayankpolagoni.space](https://mayankpolagoni.space) · [linkedin.com/in/mayank-goud](https://linkedin.com/in/mayank-goud) · polagoni.m@northeastern.edu
