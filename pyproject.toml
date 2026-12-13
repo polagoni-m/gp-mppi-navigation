@@ -1,0 +1,13 @@
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# scripts/ modules use flat imports (e.g. `from environment import Environment`).
+pythonpath = ["scripts", "tests"]
+addopts = "-ra"
+
+[tool.ruff]
+line-length = 120
+extend-exclude = ["report", "results"]
+
+[tool.ruff.lint]
+# Permissive: catch real errors (syntax, undefined names) only.
+select = ["E9", "F63", "F7", "F82"]
