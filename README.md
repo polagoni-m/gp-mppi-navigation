@@ -137,7 +137,7 @@ python comparison_script.py
 
 ## Results summary
 
-GP-MPPI consistently solved cluttered environments where vanilla MPPI got stuck in local minima. The trade-off: GP-MPPI took slightly longer paths (e.g., 15.4 m vs 13.7 m on one trial) and slightly lower minimum obstacle clearance (0.16 m vs 0.26 m on the same trial), reflecting that it explores more aggressively to escape traps.
+In the report's runs, baseline MPPI sometimes stalled in local minima in the maze-like environment. In the logged head-to-head trial (report Table 5) both controllers reached the goal without collision; the trade-off: GP-MPPI took slightly longer paths (e.g., 15.4 m vs 13.7 m on one trial) and slightly lower minimum obstacle clearance (0.16 m vs 0.26 m on the same trial), reflecting that it explores more aggressively to escape traps.
 
 See `report/Final_Report.pdf` for the full quantitative comparison across all three environments and a detailed cost-shaping breakdown.
 
