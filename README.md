@@ -1,5 +1,7 @@
 # GP-MPPI Navigation in Unknown Cluttered Environments
 
+[![CI](https://github.com/polagoni-m/gp-mppi-navigation/actions/workflows/ci.yml/badge.svg)](https://github.com/polagoni-m/gp-mppi-navigation/actions/workflows/ci.yml)
+
 > A solo implementation of **Gaussian Process-guided Model Predictive Path Integral** control for navigation through unknown obstacle fields. The Sparse GP occupancy model surfaces high-uncertainty regions as subgoals, helping MPPI escape local-minima traps.
 
 **Course:** EECE 5550 — Mobile Robotics (Spring 2025, Northeastern University)
@@ -138,6 +140,27 @@ python comparison_script.py
 GP-MPPI consistently solved cluttered environments where vanilla MPPI got stuck in local minima. The trade-off: GP-MPPI took slightly longer paths (e.g., 15.4 m vs 13.7 m on one trial) and slightly lower minimum obstacle clearance (0.16 m vs 0.26 m on the same trial), reflecting that it explores more aggressively to escape traps.
 
 See `report/Final_Report.pdf` for the full quantitative comparison across all three environments and a detailed cost-shaping breakdown.
+
+---
+
+## Tests
+
+```bash
+pip install -r requirements-dev.txt   # CPU-only PyTorch
+pytest                                # run from the repository root
+```
+
+The suite runs on CPU in under a minute (no GPU or display needed).
+
+- `tests/test_environment.py`: circle/rectangle/boundary collision checks and obstacle distances (hand-computed cases)
+- `tests/test_robot.py`: the differential-drive model (Euler step, control clipping, heading wrap-around)
+- `tests/test_sensor.py`: LiDAR ray casting and the free/occupied points passed to the GP
+- `tests/test_gp_mapper.py`: GP fitting and prediction on known functions, uncertainty away from data, the training buffer and subsampling
+- `tests/test_mppi.py`: noise sampling statistics, rollout shapes and dynamics consistency, exponential weighting (hand-computed weights, temperature limits, cost-offset invariance) and the warm-start shift
+- `tests/test_costs.py`: goal, heading, control-effort, collision and GP-occupancy cost terms
+- `tests/test_closed_loop.py`: MPPI and GP-MPPI driving to a goal in an empty map with a small sample budget (smoke test, not a reproduction of the reported results)
+
+CI (GitHub Actions) runs `ruff` (error-level rules only) and `pytest` on Python 3.12.
 
 ---
 
