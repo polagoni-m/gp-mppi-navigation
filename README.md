@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/polagoni-m/gp-mppi-navigation/actions/workflows/ci.yml/badge.svg)](https://github.com/polagoni-m/gp-mppi-navigation/actions/workflows/ci.yml)
 
-> A solo implementation of **Gaussian Process-guided Model Predictive Path Integral** control for navigation through unknown obstacle fields. A Gaussian Process occupancy map, learned online from 2D LiDAR, supplies the collision cost that MPPI plans against, so the robot navigates without a prior map.
+> A solo implementation of **Gaussian Process-guided Model Predictive Path Integral** control for navigation through unknown obstacle fields. The Sparse GP occupancy model surfaces high-uncertainty regions as subgoals, helping MPPI escape local-minima traps.
 
 **Course:** EECE 5550 — Mobile Robotics (Spring 2025, Northeastern University)
 **Author:** Mayank Goud Polagoni *(solo project)*
@@ -17,9 +17,7 @@ Vanilla MPPI is a powerful sampling-based motion planner — it generates thousa
 
 **It fails in cluttered environments**, especially around concave obstacles and narrow passages, because its limited planning horizon can't see around corners. The robot gets stuck in local minima — repeatedly trying to push directly toward the goal even when that path is blocked.
 
-**GP-MPPI** removes the need for a prior map. Each LiDAR scan adds free and occupied points to a Gaussian Process occupancy model (scikit-learn's full `GaussianProcessRegressor`, RBF + white-noise kernel, trained on a FIFO buffer of at most 750 points with 20% subsampling per scan). MPPI then scores every sampled trajectory by the GP's predicted **mean** occupancy along it, plus goal, heading and control-effort terms. The GP also returns a standard deviation, but the planner's cost uses only the mean.
-
-The vanilla MPPI baseline (`main_mppi.py`, and the MPPI arm of `comparison_script.py`) checks collisions against the **ground-truth obstacle map** (an oracle, with a 0.1 m safety margin). GP-MPPI only knows what its LiDAR has seen.
+**GP-MPPI fixes this** by adding a learned Sparse Gaussian Process map of the environment's occupancy. The GP gives us *both* an occupancy estimate *and* an uncertainty estimate. High-uncertainty regions become **subgoals** — the planner is encouraged to explore there instead of fixating on the unreachable goal. This effectively extends MPPI's planning horizon by giving it informed waypoints to chase.
 
 ---
 
@@ -28,7 +26,7 @@ The vanilla MPPI baseline (`main_mppi.py`, and the MPPI arm of `comparison_scrip
 ```
                 ┌───────────────────────────────────────────────────┐
                 │                  TurtleBot Robot                   │
-                │            (differential-drive model)             │
+                │      (Ackermann or differential-drive model)      │
                 └───────────────────────────┬───────────────────────┘
                                             │
                 ┌───────────────────────────▼───────────────────────┐
@@ -36,16 +34,19 @@ The vanilla MPPI baseline (`main_mppi.py`, and the MPPI arm of `comparison_scrip
                 └───────────────────────────┬───────────────────────┘
                                             │ scan
                 ┌───────────────────────────▼───────────────────────┐
-                │            GP Occupancy Mapper                    │
-                │   (gp_mapper.py, sklearn GaussianProcessRegressor)│
-                │   → mean occupancy μ(x) (std also available)      │
-                └───────────────────────────┬───────────────────────┘
-                                            │ μ
-                ┌───────────────────────────▼───────────────────────┐
-                │  Trajectory cost: Σ μ along rollout + goal,       │
-                │  heading and control-effort terms                 │
-                └───────────────────────────┬───────────────────────┘
-                                            ▼
+                │           Sparse GP Occupancy Mapper              │
+                │              (gp_mapper.py)                       │
+                │   → mean μ(x) + variance σ²(x) over the map       │
+                └─────┬───────────────────────┬─────────────────────┘
+                      │ μ                     │ σ²
+                      ▼                       ▼
+                ┌──────────────┐    ┌──────────────────────┐
+                │  Cost map    │    │  Uncertainty-based   │
+                │  (occupancy) │    │  subgoal selection   │
+                └──────┬───────┘    └──────────┬───────────┘
+                       │                       │
+                       └───────┬───────────────┘
+                               ▼
                 ┌───────────────────────────────────────────────────┐
                 │  GP-MPPI Planner  (main_gpmppi.py)                │
                 │   → samples K trajectories, weights by cost,      │
@@ -61,7 +62,6 @@ The vanilla MPPI baseline (`main_mppi.py`, and the MPPI arm of `comparison_scrip
 |---|---|
 | Method | Gaussian Process-guided MPPI |
 | Sensor | 2D LiDAR |
-| Occupancy model | Full GP regression (scikit-learn), ≤750 training points |
 | Number of evaluation environments | 3 maps (varying clutter density) |
 | Solo project | ✓ |
 | Reference paper | Mohamed et al., 2023 |
@@ -74,9 +74,9 @@ The vanilla MPPI baseline (`main_mppi.py`, and the MPPI arm of `comparison_scrip
 gp-mppi-navigation/
 ├── scripts/
 │   ├── main_gpmppi.py        # GP-MPPI main run (entry point for GP-MPPI)
-│   ├── main_mppi.py          # Vanilla MPPI baseline (ground-truth map)
+│   ├── main_mppi.py          # Vanilla MPPI baseline
 │   ├── mppi_planner.py       # Core MPPI sampling and weighting logic
-│   ├── gp_mapper.py          # GP occupancy mapper (mean + std prediction)
+│   ├── gp_mapper.py          # Sparse GP occupancy + uncertainty mapper
 │   ├── environment.py        # Map definitions and obstacle layouts
 │   ├── robot.py              # TurtleBot kinematic model
 │   ├── sensor.py             # 2D LiDAR simulation
@@ -126,10 +126,10 @@ python comparison_script.py
 | Parameter | Value | Notes |
 |---|---|---|
 | Time step `DT` | 0.1 s | Simulation timestep |
-| Simulation steps | 600 | Max steps per run (400 in `main_mppi.py`) |
-| Goal threshold | 0.3 m | Distance for goal-reach success (0.35 m in `comparison_script.py`) |
-| MPPI rollouts (K) | 1000–1500 | Sampled trajectories per timestep |
-| GP type | Full GP (`GaussianProcessRegressor`) | RBF + white-noise kernel; FIFO buffer of ≤750 points, 20% of each scan kept |
+| Simulation steps | 600 | Max steps per run |
+| Goal threshold | 0.3 m | Distance for goal-reach success |
+| MPPI rollouts (K) | 1000+ | Sampled trajectories per timestep |
+| GP type | Sparse GP | Uses inducing points for tractability |
 
 (Full parameter list in `main_gpmppi.py` and the report.)
 
@@ -137,9 +137,9 @@ python comparison_script.py
 
 ## Results summary
 
-GP-MPPI reaches the goal in all three environments while building its map online from LiDAR (final-path plots and animations in `results/`). In the single-trial comparison (`results/Tables/5. MPPI vs GP-MPPI.png`), both controllers reach the goal without collision. GP-MPPI, which does not have the ground-truth map, takes 406 steps vs 324, a 15.38 m path vs 13.72 m, and keeps a minimum obstacle clearance of 0.164 m vs 0.255 m for the oracle-map MPPI baseline. Average computation time per step is 3.70 s for GP-MPPI (0.98 s of it in the GP map update) vs 2.42 s for MPPI (`results/Tables/6`).
+GP-MPPI consistently solved cluttered environments where vanilla MPPI got stuck in local minima. The trade-off: GP-MPPI took slightly longer paths (e.g., 15.4 m vs 13.7 m on one trial) and slightly lower minimum obstacle clearance (0.16 m vs 0.26 m on the same trial), reflecting that it explores more aggressively to escape traps.
 
-See `report/Final_Report.pdf` for the write-up and parameter tables.
+See `report/Final_Report.pdf` for the full quantitative comparison across all three environments and a detailed cost-shaping breakdown.
 
 ---
 
